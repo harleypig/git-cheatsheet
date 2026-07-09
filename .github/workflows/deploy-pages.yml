@@ -1,0 +1,64 @@
+name: Deploy to GitHub Pages
+
+# Builds the site (webpack bundle + generated styles.css, which are NOT
+# committed -- see .gitignore) and publishes it to GitHub Pages. The custom
+# domain (git-cheatsheet.harleypig.com) comes from the CNAME file staged into
+# the artifact. Runs on every push to master, or manually.
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+# Least privilege for an OIDC-based Pages deploy.
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# One deploy at a time; don't cancel an in-flight publish.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 18
+
+      - name: Enable Corepack (yarn 3.2.1, per package.json packageManager)
+        run: corepack enable
+
+      - name: Install dependencies
+        run: yarn install --immutable
+
+      - name: Build (webpack bundle + styles.css into ./git-cheatsheet/)
+        run: yarn build
+
+      - name: Assemble publish tree
+        run: |
+          mkdir -p _site
+          cp -r git-cheatsheet.html git-cheatsheet images CNAME _site/
+          # Serve the page at the site root, not just /git-cheatsheet.html.
+          cp git-cheatsheet.html _site/index.html
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
